@@ -1,0 +1,55 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile, either child, standard parent, or admin.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["child", "admin", "therapist"] },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "parentId": { "type": "string", "description": "For child accounts, link to parent/admin" }
+      },
+      "required": ["role", "createdAt"]
+    },
+    "ChildProgress": {
+      "title": "Child Progress",
+      "description": "Progress records per child for a specific word",
+      "type": "object",
+      "properties": {
+        "wordId": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["recorded", "approved", "rejected"] },
+        "createdAt": { "type": "number" },
+        "therapistFeedback": { "type": "string" }
+      },
+      "required": ["wordId", "status", "createdAt"]
+    },
+    "CustomVideo": {
+      "title": "Custom Video",
+      "description": "Custom simulation video for a word",
+      "type": "object",
+      "properties": {
+        "wordId": { "type": "string" },
+        "url": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["wordId", "url", "createdAt"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles"
+    },
+    "users/{userId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/ChildProgress" },
+      "description": "Subcollection tracking word progress for a specific child"
+    },
+    "publicVideos/{wordId}": {
+      "schema": { "$ref": "#/entities/CustomVideo" },
+      "description": "Public custom simulation videos visible to all users"
+    }
+  }
+}

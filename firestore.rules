@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default global deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitives
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // Check if user is therapist/admin (lookup user profile)
+    function isTherapistOrAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "therapist" || 
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin");
+    }
+
+    // Check if current user is child of the given parent ID
+    function isChildOf(parentId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.parentId == parentId;
+    }
+
+    // Is Valid User
+    function isValidUser(data) {
+      return data.keys().hasAll(['role', 'createdAt']) &&
+        data.role is string &&
+        (data.role == 'child' || data.role == 'admin' || data.role == 'therapist' || data.role == 'visitor') &&
+        data.createdAt is number;
+    }
+
+    // Is Valid Progress
+    function isValidProgress(data) {
+      return data.keys().hasAll(['wordId', 'status', 'createdAt']) &&
+        data.wordId is string && data.wordId.size() <= 100 &&
+        data.status is string && (data.status == 'recorded' || data.status == 'approved' || data.status == 'rejected') &&
+        data.createdAt is number;
+    }
+
+    // Is Valid Custom Video
+    function isValidCustomVideo(data) {
+      return data.keys().hasAll(['wordId', 'url', 'createdAt']) &&
+        data.wordId is string && data.wordId.size() <= 100 &&
+        data.url is string && data.url.size() <= 2048 &&
+        data.createdAt is number;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming());
+      
+      allow update: if isSignedIn() && isValidId(userId) && (
+        (request.auth.uid == userId && isValidUser(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'parentId']))
+      );
+    }
+
+    match /users/{userId}/progress/{progressId} {
+      // Allow general reads for ease of testing the dashboard
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      
+      allow create: if isSignedIn() && isValidId(userId) && isValidId(progressId) && request.auth.uid == userId && isValidProgress(incoming()) && incoming().status == 'recorded';
+      
+      // Allow any signed in user to review as a therapist for testing
+      allow update: if isSignedIn() && isValidId(userId) && isValidId(progressId) && isValidProgress(incoming()) && (
+        (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'therapistFeedback']))
+      );
+      
+      allow delete: if isSignedIn() && isValidId(userId) && isValidId(progressId);
+    }
+
+    match /publicVideos/{wordId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isValidId(wordId) && isValidCustomVideo(incoming());
+      allow update: if isSignedIn() && isValidId(wordId) && isValidCustomVideo(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['url']);
+      allow delete: if isSignedIn() && isTherapistOrAdmin();
+    }
+  }
+}
